@@ -148,7 +148,7 @@ $doc.Print()
 $img.Dispose()
 "#
     );
-    run_powershell(&script)
+    run_powershell(&script).map(|_| ())
 }
 
 /// Order printers so that the user's favourites and last printer come first.
