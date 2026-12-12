@@ -1,0 +1,5 @@
+/target/
+*.png
+!/tests/fixtures/*.png
+.DS_Store
+Thumbs.db
