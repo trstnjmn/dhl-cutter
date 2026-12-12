@@ -20,6 +20,7 @@ use crate::core::rotation::{RotationAnalysis, analyze_rotation};
 use crate::core::types::{
     CropMethod, CropResult, Rect, Rotation, SourceKind, SourcePage, words_in_rect,
 };
+use crate::core::update::{self, ReleaseInfo};
 
 enum WorkerEvent {
     Loaded {
@@ -33,6 +34,8 @@ enum WorkerEvent {
     ExportFailed(String),
     Printed,
     PrintFailed(String),
+    UpdateChecked(Result<Option<ReleaseInfo>, String>),
+    UpdateDownloaded(Result<PathBuf, String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,6 +177,8 @@ pub struct CutterApp {
     status: String,
     error: Option<String>,
     busy: bool,
+    update_available: Option<ReleaseInfo>,
+    update_busy: bool,
     tx: Sender<WorkerEvent>,
     rx: Receiver<WorkerEvent>,
 }
@@ -183,7 +188,7 @@ impl Default for CutterApp {
         let config = Config::load();
         let printer_choice = config.last_printer.clone().unwrap_or_default();
         let (tx, rx) = channel();
-        let app = Self {
+        let mut app = Self {
             config,
             pages: Vec::new(),
             selected: 0,
@@ -205,10 +210,15 @@ impl Default for CutterApp {
             status: "Datei per Drag & Drop oder über „Dateien öffnen“ laden.".to_owned(),
             error: None,
             busy: false,
+            update_available: None,
+            update_busy: false,
             tx,
             rx,
         };
         app.refresh_printers();
+        if app.config.auto_check_updates {
+            app.check_updates();
+        }
         app
     }
 }
@@ -221,6 +231,28 @@ impl CutterApp {
             let config = Config::load();
             printing::sort_by_preferences(&mut printers, &config);
             let _ = tx.send(WorkerEvent::Printers(printers));
+        });
+    }
+
+    fn check_updates(&mut self) {
+        self.update_busy = true;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = update::check_latest().map_err(|err| format!("{err:#}"));
+            let _ = tx.send(WorkerEvent::UpdateChecked(result));
+        });
+    }
+
+    fn install_update(&mut self) {
+        let Some(release) = self.update_available.clone() else {
+            return;
+        };
+        self.update_busy = true;
+        self.status = format!("Lade Update {} …", release.tag_name);
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = update::download_update(&release).map_err(|err| format!("{err:#}"));
+            let _ = tx.send(WorkerEvent::UpdateDownloaded(result));
         });
     }
 
@@ -336,6 +368,35 @@ impl CutterApp {
                     self.busy = false;
                     self.error = Some(err);
                 }
+                WorkerEvent::UpdateChecked(result) => {
+                    self.update_busy = false;
+                    match result {
+                        Ok(Some(release)) => {
+                            self.status = format!("Update {} verfügbar.", release.tag_name);
+                            self.update_available = Some(release);
+                        }
+                        Ok(None) => {
+                            self.status = "Kein Update verfügbar.".to_owned();
+                            self.update_available = None;
+                        }
+                        Err(err) => self.error = Some(err),
+                    }
+                }
+                WorkerEvent::UpdateDownloaded(result) => match result {
+                    Ok(path) => {
+                        if let Err(err) = update::launch_updater(&path) {
+                            self.error = Some(format!("{err:#}"));
+                            self.update_busy = false;
+                        } else {
+                            // The updater process now replaces and restarts us.
+                            std::process::exit(0);
+                        }
+                    }
+                    Err(err) => {
+                        self.error = Some(err);
+                        self.update_busy = false;
+                    }
+                },
             }
         }
     }
@@ -946,6 +1007,15 @@ impl CutterApp {
         {
             self.save_config();
         }
+        if ui
+            .checkbox(
+                &mut self.config.auto_check_updates,
+                "Beim Start nach Updates suchen",
+            )
+            .changed()
+        {
+            self.save_config();
+        }
 
         ui.add_space(10.0);
         ui.heading("🔄 Ausrichtung");
@@ -1084,6 +1154,8 @@ impl eframe::App for CutterApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let dragging_files = ctx.input(|input| !input.raw.hovered_files.is_empty());
+        let mut check_update_clicked = false;
+        let mut install_update_clicked = false;
 
         Panel::top("top").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1110,14 +1182,29 @@ impl eframe::App for CutterApp {
                     self.apply_theme(&ctx);
                     self.save_config();
                 }
+                check_update_clicked = ui.button("🔄 Update prüfen").clicked();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.busy {
+                    if self.busy || self.update_busy {
                         ui.spinner();
+                    }
+                    if let Some(release) = self.update_available.clone() {
+                        install_update_clicked = ui.button("⬆ Jetzt installieren").clicked();
+                        ui.colored_label(
+                            egui::Color32::from_rgb(255, 190, 70),
+                            format!("Update {} verfügbar", release.tag_name),
+                        );
                     }
                     ui.label(&self.status);
                 });
             });
         });
+
+        if check_update_clicked {
+            self.check_updates();
+        }
+        if install_update_clicked {
+            self.install_update();
+        }
 
         Panel::left("left")
             .resizable(true)

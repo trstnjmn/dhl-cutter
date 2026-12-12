@@ -49,6 +49,8 @@ pub struct Config {
     pub output_dir: Option<PathBuf>,
     /// UI colour theme.
     pub theme: Theme,
+    /// Check GitHub Releases for a newer version on startup.
+    pub auto_check_updates: bool,
 }
 
 impl Default for Config {
@@ -62,6 +64,7 @@ impl Default for Config {
             last_printer: None,
             output_dir: None,
             theme: Theme::Dark,
+            auto_check_updates: true,
         }
     }
 }

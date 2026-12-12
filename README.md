@@ -104,6 +104,19 @@ scripts/        Fixture-Generator
 
 `.github/workflows/release.yml` baut bei einem `v*`-Tag (oder manuell) Binarys für Linux (x86_64), macOS (arm64 + x86_64) und Windows (x64) und hängt sie als Release-Assets an. `.github/workflows/ci.yml` führt Format-, Clippy- und Testläufe auf allen drei Plattformen aus.
 
+## Veröffentlichung & Updates
+
+Neue Versionen werden ausschließlich über GitHub Releases verteilt:
+
+1. `version` in `Cargo.toml` erhöhen und committen.
+2. Tag `v<version>` pushen (z. B. `git tag v0.2.0 && git push origin v0.2.0`).
+3. `.github/workflows/release.yml` baut und hängt die vier Assets an:
+   `dhl-cutter-linux-x86_64.tar.gz`, `dhl-cutter-macos-aarch64.tar.gz`,
+   `dhl-cutter-macos-x86_64.tar.gz`, `dhl-cutter-windows-x86_64.zip`.
+   Der Workflow prüft vorher, dass der Tag zur Cargo-Version passt.
+
+Die App fragt beim Start (standardmäßig) die GitHub-Releases-API nach einer neueren Version. Bei Bedarf zeigt sie oben „Update verfügbar“ – mit **⬆ Jetzt installieren** wird das passende Asset geladen, entpackt und die ausführbare Datei ersetzt. Unter Windows übernimmt ein zweiter Prozess derselben Binary den Tausch, weil eine laufende `.exe` nicht überschrieben werden kann; danach startet die neue Version automatisch. **🔄 Update prüfen** löst die Prüfung manuell aus, die Option „Beim Start nach Updates suchen“ in den Einstellungen schaltet sie ab.
+
 ## Hinweise / Grenzen
 
 - Die 180°-Erkennung benötigt eine Textebene (DHL-Logo); bei reinen Bildern ist sie nicht zuverlässig möglich – hier hilft der manuelle Knopf.
