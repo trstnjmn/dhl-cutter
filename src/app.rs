@@ -55,10 +55,10 @@ enum CropHandle {
     Se,
 }
 
-/// Fixed 100 x 150 mm window, or a freely resizable rectangle.
+/// Crop rectangle constrained to the 100 x 150 mm aspect ratio, or free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CropRectMode {
-    FixedTarget,
+    AspectLocked,
     Free,
 }
 
@@ -106,17 +106,45 @@ fn adjust_crop(rect: Rect, dx: f32, dy: f32, handle: CropHandle, bounds: (u32, u
     )
 }
 
-/// A 100 x 150 mm window in source pixels, centred on the current crop.
-fn fixed_size_rect(page: &SourcePage, dpi: u16, current: &Rect) -> Rect {
-    let (w, h) = page.image.dimensions();
-    let (target_w, target_h) = output_pixels(dpi);
-    let fw = target_w.min(w);
-    let fh = target_h.min(h);
-    let cx = (current.x + current.width / 2) as i64;
-    let cy = (current.y + current.height / 2) as i64;
-    let x = (cx - fw as i64 / 2).clamp(0, (w - fw) as i64) as u32;
-    let y = (cy - fh as i64 / 2).clamp(0, (h - fh) as i64) as u32;
-    Rect::new(x, y, fw, fh)
+/// Width / height of the target label. Only the ratio constrains the crop;
+/// the physical output size is applied later in `compose_label`.
+const TARGET_ASPECT: f32 = LABEL_WIDTH_MM / LABEL_HEIGHT_MM;
+
+/// Rectangle with the target aspect ratio between an anchor and a pointer,
+/// both in source pixels. Used for corner handles and for drawing a new crop.
+fn aspect_rect(anchor: egui::Vec2, pointer: egui::Vec2, bounds: (u32, u32)) -> Rect {
+    let (bw, bh) = bounds;
+    let sx = if pointer.x >= anchor.x { 1.0 } else { -1.0 };
+    let sy = if pointer.y >= anchor.y { 1.0 } else { -1.0 };
+    let max_w = if sx > 0.0 {
+        bw as f32 - anchor.x
+    } else {
+        anchor.x
+    };
+    let max_h = if sy > 0.0 {
+        bh as f32 - anchor.y
+    } else {
+        anchor.y
+    };
+    let min_w = 32.0_f32.min(max_w).min(max_h * TARGET_ASPECT).max(1.0);
+    let width = ((pointer.x - anchor.x).abs())
+        .max((pointer.y - anchor.y).abs() * TARGET_ASPECT)
+        .max(min_w)
+        .min(max_w)
+        .min(max_h * TARGET_ASPECT);
+    let height = width / TARGET_ASPECT;
+    let x = if sx > 0.0 { anchor.x } else { anchor.x - width };
+    let y = if sy > 0.0 {
+        anchor.y
+    } else {
+        anchor.y - height
+    };
+    Rect::new(
+        x.max(0.0) as u32,
+        y.max(0.0) as u32,
+        width.max(1.0) as u32,
+        height.max(1.0) as u32,
+    )
 }
 
 fn analyse_crop(page: &SourcePage, rect: &Rect, auto_rotate: bool) -> (Rotation, RotationAnalysis) {
@@ -197,7 +225,7 @@ impl Default for CutterApp {
             auto_rotations: Vec::new(),
             manual_rotations: Vec::new(),
             analysis: None,
-            crop_rect_mode: CropRectMode::FixedTarget,
+            crop_rect_mode: CropRectMode::AspectLocked,
             crop_draw_start: None,
             mode: PreviewMode::Original,
             preview: None,
@@ -431,10 +459,7 @@ impl CutterApp {
         let Some(page) = self.pages.get(self.selected).cloned() else {
             return;
         };
-        let (mut crop, rotation, analysis) = suggestion_for(&page, &self.config);
-        if self.crop_rect_mode == CropRectMode::FixedTarget {
-            crop.rect = fixed_size_rect(&page, self.config.dpi, &crop.rect);
-        }
+        let (crop, rotation, analysis) = suggestion_for(&page, &self.config);
         self.status = format!("Automatischer Ausschnitt: {}.", crop.method.description());
         if self.selected < self.crops.len() {
             self.crops[self.selected] = crop;
@@ -449,13 +474,6 @@ impl CutterApp {
 
     fn set_crop_rect_mode(&mut self, mode: CropRectMode) {
         self.crop_rect_mode = mode;
-        if mode == CropRectMode::FixedTarget
-            && let Some(page) = self.pages.get(self.selected).cloned()
-            && let Some(current) = self.crop_rects.get(self.selected).copied()
-        {
-            let rect = fixed_size_rect(&page, self.config.dpi, &current);
-            self.set_crop(rect);
-        }
         self.preview_key.clear();
     }
 
@@ -608,23 +626,37 @@ impl CutterApp {
         });
     }
 
+    /// Rotate the source page itself, so the original view (and the yellow
+    /// crop rectangle) turns with it. The label crop is then detected again
+    /// from the rotated, text-aware page.
     fn rotate(&mut self, clockwise: bool) {
-        if self.pages.is_empty() {
+        if self.pages.is_empty() || self.selected >= self.pages.len() {
             return;
         }
-        let current = self
-            .manual_rotations
-            .get(self.selected)
-            .copied()
-            .unwrap_or_default();
-        let next = if clockwise {
-            current.combine(Rotation::Deg90)
+        let step = if clockwise {
+            Rotation::Deg90
         } else {
-            current.combine(Rotation::Deg270)
+            Rotation::Deg270
         };
-        if self.selected < self.manual_rotations.len() {
-            self.manual_rotations[self.selected] = next;
+        let dimensions = self.pages[self.selected].image.dimensions();
+        let page = &mut self.pages[self.selected];
+        page.words = step.apply_to_words(&page.words, dimensions);
+        page.image = step.apply(&page.image);
+
+        let (crop, rotation, analysis) = suggestion_for(page, &self.config);
+        if self.selected < self.crops.len() {
+            self.crops[self.selected] = crop;
+            self.crop_rects[self.selected] = crop.rect;
+            self.auto_rotations[self.selected] = rotation;
+            self.manual_rotations[self.selected] = Rotation::Deg0;
         }
+        self.apply_analysis(rotation, analysis);
+        self.source_key.clear();
+        self.preview_key.clear();
+        self.status = format!(
+            "Original um {}° gedreht – Ausschnitt neu erkannt.",
+            step.degrees()
+        );
     }
 
     fn remove_selected(&mut self) {
@@ -665,12 +697,12 @@ impl CutterApp {
         ui.horizontal(|ui| {
             if ui
                 .selectable_label(
-                    self.crop_rect_mode == CropRectMode::FixedTarget,
-                    "🎯 Fest 100 × 150 mm",
+                    self.crop_rect_mode == CropRectMode::AspectLocked,
+                    "🎯 Seitenverhältnis 2:3",
                 )
                 .clicked()
             {
-                self.set_crop_rect_mode(CropRectMode::FixedTarget);
+                self.set_crop_rect_mode(CropRectMode::AspectLocked);
             }
             if ui
                 .selectable_label(self.crop_rect_mode == CropRectMode::Free, "✏️ Frei")
@@ -706,13 +738,6 @@ impl CutterApp {
             .get(self.selected)
             .copied()
             .unwrap_or_else(|| Rect::new(0, 0, bounds.0, bounds.1));
-        if self.crop_rect_mode == CropRectMode::FixedTarget {
-            let fixed = fixed_size_rect(&page, self.config.dpi, &rect);
-            if fixed != rect {
-                self.set_crop(fixed);
-                rect = fixed;
-            }
-        }
         let mut changed = false;
         ui.label("Ausschnitt (Pixel der Originalseite)");
         ui.horizontal(|ui| {
@@ -733,34 +758,39 @@ impl CutterApp {
                 )
                 .changed();
         });
-        let free = self.crop_rect_mode == CropRectMode::Free;
+        let aspect_locked = self.crop_rect_mode == CropRectMode::AspectLocked;
         ui.horizontal(|ui| {
-            changed |= ui
-                .add_enabled(
-                    free,
+            let width_changed = ui
+                .add(
                     egui::DragValue::new(&mut rect.width)
                         .speed(1)
                         .prefix("B ")
                         .range(32..=bounds.0),
                 )
                 .changed();
-            changed |= ui
-                .add_enabled(
-                    free,
+            let height_changed = ui
+                .add(
                     egui::DragValue::new(&mut rect.height)
                         .speed(1)
                         .prefix("H ")
                         .range(32..=bounds.1),
                 )
                 .changed();
+            if aspect_locked && width_changed {
+                rect.height = (rect.width as f32 / TARGET_ASPECT).round() as u32;
+            }
+            if aspect_locked && height_changed {
+                rect.width = (rect.height as f32 * TARGET_ASPECT).round() as u32;
+            }
+            changed |= width_changed || height_changed;
         });
         if changed {
             self.set_crop(adjust_crop(rect, 0.0, 0.0, CropHandle::Move, bounds));
         }
-        if free {
-            ui.small("Originalbild: Rechteck ziehen, verschieben oder an den Ecken skalieren.");
+        if aspect_locked {
+            ui.small("Ausschnitt behält 2:3 – Ecken skalieren, Ausgabe ist immer 100 × 150 mm.");
         } else {
-            ui.small("Festes Format: Rechteck nur verschieben. Mit „Frei“ skalierbar.");
+            ui.small("Originalbild: Rechteck ziehen, verschieben oder an den Ecken skalieren.");
         }
         let method = self
             .crops
@@ -803,7 +833,7 @@ impl CutterApp {
             image_rect.min + egui::vec2(crop.right() as f32 * scale, crop.bottom() as f32 * scale),
         );
 
-        let free = self.crop_rect_mode == CropRectMode::Free;
+        let aspect_locked = self.crop_rect_mode == CropRectMode::AspectLocked;
         let corners = [
             (crop_screen.left_top(), CropHandle::Nw, "crop-nw"),
             (crop_screen.right_top(), CropHandle::Ne, "crop-ne"),
@@ -812,16 +842,32 @@ impl CutterApp {
         ];
         let mut new_crop = crop;
         let mut consumed = false;
-        if free {
-            for (point, handle, id) in corners {
-                let handle_rect = egui::Rect::from_center_size(point, egui::vec2(12.0, 12.0));
-                let response =
-                    ui.interact(handle_rect, ui.scope_id().with(id), egui::Sense::drag());
-                if response.dragged() {
-                    consumed = true;
-                    let delta = response.drag_delta();
-                    new_crop =
-                        adjust_crop(new_crop, delta.x / scale, delta.y / scale, handle, (sw, sh));
+        for (point, handle, id) in corners {
+            let handle_rect = egui::Rect::from_center_size(point, egui::vec2(12.0, 12.0));
+            let response = ui.interact(handle_rect, ui.scope_id().with(id), egui::Sense::drag());
+            if response.dragged() {
+                consumed = true;
+                let delta = response.drag_delta() / scale;
+                if aspect_locked && handle != CropHandle::Move {
+                    let anchor = match handle {
+                        CropHandle::Nw => egui::vec2(crop.right() as f32, crop.bottom() as f32),
+                        CropHandle::Ne => egui::vec2(crop.x as f32, crop.bottom() as f32),
+                        CropHandle::Sw => egui::vec2(crop.right() as f32, crop.y as f32),
+                        CropHandle::Se | CropHandle::Move => {
+                            egui::vec2(crop.x as f32, crop.y as f32)
+                        }
+                    };
+                    let pointer = match handle {
+                        CropHandle::Nw => egui::vec2(crop.x as f32, crop.y as f32),
+                        CropHandle::Ne => egui::vec2(crop.right() as f32, crop.y as f32),
+                        CropHandle::Sw => egui::vec2(crop.x as f32, crop.bottom() as f32),
+                        CropHandle::Se | CropHandle::Move => {
+                            egui::vec2(crop.right() as f32, crop.bottom() as f32)
+                        }
+                    } + delta;
+                    new_crop = aspect_rect(anchor, pointer, (sw, sh));
+                } else {
+                    new_crop = adjust_crop(new_crop, delta.x, delta.y, handle, (sw, sh));
                 }
             }
         }
@@ -844,68 +890,70 @@ impl CutterApp {
             }
         }
 
-        // In free mode, dragging outside the current rectangle draws a new one.
-        // The interaction areas are strips around the rectangle so corner
+        // Dragging outside the current rectangle draws a new one. The
+        // interaction areas are strips around the rectangle so corner
         // handles and moving always win over drawing.
-        if free {
-            let strips = [
-                egui::Rect::from_min_max(
-                    image_rect.min,
-                    egui::pos2(crop_screen.min.x, image_rect.max.y),
-                ),
-                egui::Rect::from_min_max(
-                    egui::pos2(crop_screen.max.x, image_rect.min.y),
-                    image_rect.max,
-                ),
-                egui::Rect::from_min_max(
-                    egui::pos2(crop_screen.min.x, image_rect.min.y),
-                    egui::pos2(crop_screen.max.x, crop_screen.min.y),
-                ),
-                egui::Rect::from_min_max(
-                    egui::pos2(crop_screen.min.x, crop_screen.max.y),
-                    egui::pos2(crop_screen.max.x, image_rect.max.y),
-                ),
-            ];
-            let mut draw_response: Option<egui::Response> = None;
-            for (index, strip) in strips.iter().enumerate() {
-                let response = ui.interact(
-                    *strip,
-                    ui.scope_id().with("crop-draw").with(index),
-                    egui::Sense::drag(),
-                );
-                if response.dragged() || response.drag_started() || response.drag_stopped() {
-                    draw_response = Some(response);
-                }
+        let strips = [
+            egui::Rect::from_min_max(
+                image_rect.min,
+                egui::pos2(crop_screen.min.x, image_rect.max.y),
+            ),
+            egui::Rect::from_min_max(
+                egui::pos2(crop_screen.max.x, image_rect.min.y),
+                image_rect.max,
+            ),
+            egui::Rect::from_min_max(
+                egui::pos2(crop_screen.min.x, image_rect.min.y),
+                egui::pos2(crop_screen.max.x, crop_screen.min.y),
+            ),
+            egui::Rect::from_min_max(
+                egui::pos2(crop_screen.min.x, crop_screen.max.y),
+                egui::pos2(crop_screen.max.x, image_rect.max.y),
+            ),
+        ];
+        let mut draw_response: Option<egui::Response> = None;
+        for (index, strip) in strips.iter().enumerate() {
+            let response = ui.interact(
+                *strip,
+                ui.scope_id().with("crop-draw").with(index),
+                egui::Sense::drag(),
+            );
+            if response.dragged() || response.drag_started() || response.drag_stopped() {
+                draw_response = Some(response);
             }
-            if !consumed && let Some(draw_response) = draw_response {
-                if draw_response.drag_started()
-                    && let Some(pos) = draw_response.interact_pointer_pos()
-                {
-                    self.crop_draw_start = Some(
-                        ((pos - image_rect.min) / scale)
-                            .clamp(egui::Vec2::ZERO, egui::vec2(sw as f32, sh as f32)),
-                    );
-                }
-                if draw_response.dragged()
-                    && let (Some(start), Some(pos)) =
-                        (self.crop_draw_start, draw_response.interact_pointer_pos())
-                {
-                    let end = ((pos - image_rect.min) / scale)
-                        .clamp(egui::Vec2::ZERO, egui::vec2(sw as f32, sh as f32));
+        }
+        if !consumed && let Some(draw_response) = draw_response {
+            if draw_response.drag_started()
+                && let Some(pos) = draw_response.interact_pointer_pos()
+            {
+                self.crop_draw_start = Some(
+                    ((pos - image_rect.min) / scale)
+                        .clamp(egui::Vec2::ZERO, egui::vec2(sw as f32, sh as f32)),
+                );
+            }
+            if draw_response.dragged()
+                && let (Some(start), Some(pos)) =
+                    (self.crop_draw_start, draw_response.interact_pointer_pos())
+            {
+                let end = ((pos - image_rect.min) / scale)
+                    .clamp(egui::Vec2::ZERO, egui::vec2(sw as f32, sh as f32));
+                new_crop = if aspect_locked {
+                    aspect_rect(start, end, (sw, sh))
+                } else {
                     let x = start.x.min(end.x) as u32;
                     let y = start.y.min(end.y) as u32;
                     let right = start.x.max(end.x) as u32;
                     let bottom = start.y.max(end.y) as u32;
-                    new_crop = Rect::new(
+                    Rect::new(
                         x.min(sw.saturating_sub(32)),
                         y.min(sh.saturating_sub(32)),
                         right.saturating_sub(x).max(32).min(sw - x.min(sw - 1)),
                         bottom.saturating_sub(y).max(32).min(sh - y.min(sh - 1)),
-                    );
-                }
-                if draw_response.drag_stopped() {
-                    self.crop_draw_start = None;
-                }
+                    )
+                };
+            }
+            if draw_response.drag_stopped() {
+                self.crop_draw_start = None;
             }
         }
 
@@ -921,23 +969,21 @@ impl CutterApp {
             stroke,
         );
         painter.line_segment([crop_screen.left_bottom(), crop_screen.left_top()], stroke);
-        if free {
-            for (point, _, _) in corners {
-                painter.rect_filled(
-                    egui::Rect::from_center_size(point, egui::vec2(10.0, 10.0)),
-                    1.0,
-                    egui::Color32::from_rgb(255, 180, 40),
-                );
-            }
+        for (point, _, _) in corners {
+            painter.rect_filled(
+                egui::Rect::from_center_size(point, egui::vec2(10.0, 10.0)),
+                1.0,
+                egui::Color32::from_rgb(255, 180, 40),
+            );
         }
 
         if new_crop != crop {
             self.set_crop(new_crop);
         }
-        let hint = if free {
-            "Rechteck ziehen, verschieben oder Ecken greifen"
+        let hint = if aspect_locked {
+            "Ziehen verschiebt, Ecken skalieren mit 2:3"
         } else {
-            "Festes Format – nur verschieben"
+            "Rechteck ziehen, verschieben oder Ecken greifen"
         };
         ui.label(format!(
             "Original: {} × {} px · Ausschnitt: {} × {} px · {hint}",
@@ -1276,6 +1322,13 @@ impl eframe::App for CutterApp {
     fn save(&mut self, _storage: &mut dyn eframe::Storage) {
         // Settings are saved immediately when changed.
     }
+
+    fn on_exit(&mut self) {
+        // Make sure the selected theme (and all other settings) survive exit.
+        if let Err(err) = self.config.save() {
+            eprintln!("Config konnte nicht gespeichert werden: {err:#}");
+        }
+    }
 }
 
 /// Encode a composed label as PNG bytes.
@@ -1309,34 +1362,24 @@ pub fn render_file(
 mod tests {
     use super::*;
 
-    fn page(w: u32, h: u32) -> SourcePage {
-        SourcePage {
-            name: "test.png".to_owned(),
-            path: PathBuf::from("test.png"),
-            kind: SourceKind::Image,
-            image: RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255])),
-            words: Vec::new(),
-        }
-    }
-
     #[test]
-    fn fixed_rect_has_target_size_and_stays_inside_page() {
-        let page = page(1000, 1400);
-        let current = Rect::new(700, 700, 200, 200);
-        let rect = fixed_size_rect(&page, 200, &current);
-        let (tw, th) = output_pixels(200);
-        assert_eq!(rect.width, tw);
-        assert_eq!(rect.height, th);
+    fn aspect_rect_keeps_label_ratio_and_stays_inside_page() {
+        let rect = aspect_rect(
+            egui::vec2(100.0, 100.0),
+            egui::vec2(700.0, 700.0),
+            (1000, 1400),
+        );
+        assert!((rect.aspect() - TARGET_ASPECT).abs() < 0.01, "{rect:?}");
         assert!(rect.x + rect.width <= 1000);
         assert!(rect.y + rect.height <= 1400);
-    }
 
-    #[test]
-    fn fixed_rect_is_centered_on_current_selection() {
-        let page = page(3000, 4000);
-        let current = Rect::new(1000, 1000, 1000, 1000);
-        let rect = fixed_size_rect(&page, 300, &current);
-        assert!(rect.x > 900 && rect.x < 1200, "{rect:?}");
-        assert!(rect.y > 500 && rect.y < 800, "{rect:?}");
+        let near_edge = aspect_rect(
+            egui::vec2(950.0, 1300.0),
+            egui::vec2(5000.0, 5000.0),
+            (1000, 1400),
+        );
+        assert!(near_edge.x + near_edge.width <= 1000);
+        assert!(near_edge.y + near_edge.height <= 1400);
+        assert!((near_edge.aspect() - TARGET_ASPECT).abs() < 0.01);
     }
 }

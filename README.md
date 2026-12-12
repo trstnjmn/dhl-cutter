@@ -50,6 +50,21 @@ Wichtige Erkenntnisse für die Umsetzung:
 
 Quellen (Auswahl): [DHL Parcel DE Shipping – Labelformate](https://developer.dhl.com/api-reference/parcel-de-shipping-post-parcel-germany-v2?lang=en&language_content_entity=en), [DHL AGB Versandbedingungen](https://www.dhl.de/dam/jcr:789bfebe-a53e-4cdf-adda-8e269c3ffc09/dhl-agb-versandbedingungen-en-102026.pdf), [DHL Druckhilfe](https://www.dhl.de/en/privatkunden/hilfe-kundenservice/themen/of-bezahlung/druck.html), [LabelButler: DHL 100×150 mm](https://www.labelbutler.com/anleitung/dhl/), [Zentralabel: 105×148 mm](https://zentralabel.com/label-sizes/105x148mm).
 
+## Download
+
+Fertige, selbstständige Binaries gibt es auf der GitHub-Releases-Seite:
+
+**https://github.com/trstnjmn/dhl-cutter/releases/latest**
+
+| Betriebssystem | Datei | Direkter Download |
+| --- | --- | --- |
+| Linux x86_64 | `dhl-cutter-linux-x86_64.tar.gz` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-linux-x86_64.tar.gz) |
+| macOS (Apple Silicon) | `dhl-cutter-macos-aarch64.tar.gz` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-macos-aarch64.tar.gz) |
+| macOS (Intel) | `dhl-cutter-macos-x86_64.tar.gz` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-macos-x86_64.tar.gz) |
+| Windows x64 | `dhl-cutter-windows-x86_64.zip` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-windows-x86_64.zip) |
+
+Nach dem Download das Archiv entpacken und `dhl-cutter` bzw. `dhl-cutter.exe` starten. Eine Installation ist nicht nötig; PDFium ist bereits in der Binary enthalten. Unter macOS kann es nötig sein, eine heruntergeladene Datei einmalig über „Rechtsklick → Öffnen“ zu starten. Die App prüft beim Start automatisch, ob eine neuere Version vorliegt (abschaltbar in den Einstellungen).
+
 ## Bedienung
 
 1. **Dateien öffnen** nutzt den nativen Dateimanager des Systems; alternativ PDFs/Bilder direkt in das Fenster ziehen. Bei PDFs erscheint eine Seite pro Eintrag in der Liste.
@@ -63,8 +78,10 @@ Die Meldung in der Vorschau zeigt, welche Erkennungsmethode verwendet wurde (z. 
 
 Im Modus **Original** gibt es zwei Rechteck-Modi:
 
-- **🎯 Fest 100 × 150 mm:** Das gelbe Rechteck behält immer die Zielgröße (passend zur eingestellten DPI) und lässt sich nur verschieben.
-- **✏️ Frei:** Das Rechteck lässt sich über die ganze Seite aufziehen, verschieben und an den vier Ecken skalieren; X/Y/B/H erlauben die exakte Nachjustierung.
+- **🎯 Seitenverhältnis 2:3:** Das gelbe Rechteck behält beim Skalieren immer das Ziel-Seitenverhältnis; die physische Ausgabe bleibt 100 × 150 mm.
+- **✏️ Frei:** Das Rechteck lässt sich über die ganze Seite aufziehen, verschieben und an den vier Ecken frei skalieren; X/Y/B/H erlauben die exakte Nachjustierung. Im 2:3-Modus werden B/H automatisch gekoppelt.
+
+Die Drehbuttons (↺/↻ 90°) drehen die **Originalansicht selbst** mitsamt dem Ausschnitt; anschließend wird die Ausrichtung aus der (mitgedrehten) Textebene neu erkannt. Die automatische Erkennung nutzt die Schriftrichtung, um direkt die passende Rotation zu wählen.
 
 Mit **✏️ Manuell zuschneiden** wird genau das aktuelle Rechteck übernommen (ohne automatische Neuerkennung) und als Ergebnis angezeigt. **✂ Automatisch zuschneiden** nutzt die Layout-Erkennung und richtet das Rechteck im festen Modus zentriert auf den erkannten Bereich aus.
 

@@ -156,6 +156,21 @@ mod tests {
     }
 
     #[test]
+    fn theme_survives_save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let config = Config {
+            theme: Theme::Light,
+            ..Config::default()
+        };
+        config.save_to(&path).unwrap();
+        let loaded = Config::load_from(Some(&path));
+        assert_eq!(loaded.theme, Theme::Light);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"theme\": \"Light\""));
+    }
+
+    #[test]
     fn theme_toggles_and_defaults_to_dark() {
         assert_eq!(Config::default().theme, Theme::Dark);
         assert_eq!(Theme::Dark.toggle(), Theme::Light);

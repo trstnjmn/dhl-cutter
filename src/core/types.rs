@@ -273,6 +273,33 @@ impl Rotation {
             Self::Deg270 => image::imageops::rotate270(image),
         }
     }
+
+    /// Rotate positioned text boxes together with the page image.
+    pub fn apply_to_words(self, words: &[TextBox], dimensions: (u32, u32)) -> Vec<TextBox> {
+        let (w, h) = (dimensions.0 as f32, dimensions.1 as f32);
+        words
+            .iter()
+            .map(|word| {
+                let r = word.rect;
+                let rect = match self {
+                    Self::Deg0 => r,
+                    Self::Deg90 => {
+                        RectF::from_edges(h - (r.y + r.height), r.x, h - r.y, r.x + r.width)
+                    }
+                    Self::Deg180 => RectF::from_edges(
+                        w - (r.x + r.width),
+                        h - (r.y + r.height),
+                        w - r.x,
+                        h - r.y,
+                    ),
+                    Self::Deg270 => {
+                        RectF::from_edges(r.y, w - (r.x + r.width), r.y + r.height, w - r.x)
+                    }
+                };
+                TextBox::new(word.text.clone(), rect)
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -284,6 +311,21 @@ mod tests {
         let rect = Rect::new(10, 20, 30, 40);
         assert_eq!(rect.padded(5, (50, 70)), Rect::new(5, 15, 40, 50));
         assert_eq!(rect.padded(100, (50, 70)), Rect::new(0, 0, 50, 70));
+    }
+
+    #[test]
+    fn words_rotate_with_the_page() {
+        let words = vec![TextBox::new(
+            "DHL".to_owned(),
+            RectF::from_edges(10.0, 20.0, 60.0, 40.0),
+        )];
+        let rotated = Rotation::Deg90.apply_to_words(&words, (100, 200));
+        assert_eq!(rotated[0].rect.x, 160.0);
+        assert_eq!(rotated[0].rect.y, 10.0);
+        assert_eq!(rotated[0].rect.width, 20.0);
+        assert_eq!(rotated[0].rect.height, 50.0);
+        let back = Rotation::Deg270.apply_to_words(&rotated, (200, 100));
+        assert_eq!(back[0].rect, words[0].rect);
     }
 
     #[test]
