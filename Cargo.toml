@@ -1,6 +1,6 @@
 [package]
 name = "dhl-cutter"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.95"
 description = "Desktop tool to crop DHL shipping labels to 100x150 mm PNG and print them"

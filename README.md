@@ -59,11 +59,20 @@ Fertige, selbstständige Binaries gibt es auf der GitHub-Releases-Seite:
 | Betriebssystem | Datei | Direkter Download |
 | --- | --- | --- |
 | Linux x86_64 | `dhl-cutter-linux-x86_64.tar.gz` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-linux-x86_64.tar.gz) |
-| macOS (Apple Silicon) | `dhl-cutter-macos-aarch64.tar.gz` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-macos-aarch64.tar.gz) |
-| macOS (Intel) | `dhl-cutter-macos-x86_64.tar.gz` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-macos-x86_64.tar.gz) |
+| macOS (Apple Silicon) | `dhl-cutter-macos-aarch64.pkg` (Installer) | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-macos-aarch64.pkg) |
+| macOS (Apple Silicon, portable) | `dhl-cutter-macos-aarch64.tar.gz` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-macos-aarch64.tar.gz) |
+| macOS (Intel) | `dhl-cutter-macos-x86_64.pkg` (Installer) | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-macos-x86_64.pkg) |
+| macOS (Intel, portable) | `dhl-cutter-macos-x86_64.tar.gz` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-macos-x86_64.tar.gz) |
 | Windows x64 | `dhl-cutter-windows-x86_64.zip` | [herunterladen](https://github.com/trstnjmn/dhl-cutter/releases/latest/download/dhl-cutter-windows-x86_64.zip) |
 
-Nach dem Download das Archiv entpacken und `dhl-cutter` bzw. `dhl-cutter.exe` starten. Eine Installation ist nicht nötig; PDFium ist bereits in der Binary enthalten. Unter macOS kann es nötig sein, eine heruntergeladene Datei einmalig über „Rechtsklick → Öffnen“ zu starten. Die App prüft beim Start automatisch, ob eine neuere Version vorliegt (abschaltbar in den Einstellungen).
+**macOS – automatische Installation:** `.pkg` herunterladen und doppelklicken. Das Installationsprogramm legt `dhl-cutter` unter `/usr/local/bin` ab; danach ist der Befehl `dhl-cutter` im Terminal verfügbar. Falls macOS warnt, Rechtsklick auf die `.pkg` → **Öffnen** wählen, oder im Terminal:
+
+```bash
+sudo installer -pkg ~/Downloads/dhl-cutter-macos-aarch64.pkg -target /
+dhl-cutter
+```
+
+**Portable Variante:** Das `.tar.gz` entpacken und `dhl-cutter` direkt starten. Windows und Linux werden ebenfalls als Archiv ausgeliefert; eine Installation ist dort nicht nötig. PDFium ist bereits in der Binary enthalten. Die App prüft beim Start automatisch, ob eine neuere Version vorliegt (abschaltbar in den Einstellungen). Die `.pkg`-Installer sind nicht mit einem Developer ID-Zertifikat signiert; deshalb kann macOS beim ersten Öffnen eine Warnung zeigen.
 
 ## Bedienung
 

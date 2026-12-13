@@ -67,6 +67,24 @@ jobs:
           cp README.md dist/
           tar -C dist -czf "${{ matrix.asset }}" .
 
+      - name: Build macOS installer (.pkg)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="${{ matrix.asset }}"
+          pkg_asset="${asset%.tar.gz}.pkg"
+          version="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          mkdir -p payload/usr/local/bin
+          cp "target/${{ matrix.target }}/release/dhl-cutter" payload/usr/local/bin/dhl-cutter
+          chmod +x payload/usr/local/bin/dhl-cutter
+          pkgbuild \
+            --root payload \
+            --identifier com.github.trstnjmn.dhl-cutter \
+            --version "$version" \
+            --install-location / \
+            --destination "$pkg_asset"
+
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -82,4 +100,11 @@ jobs:
         with:
           files: ${{ matrix.asset }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
+
+      - name: Upload macOS installer
+        if: startsWith(github.ref, 'refs/tags/') && runner.os == 'macOS'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dhl-cutter-macos-*.pkg
           fail_on_unmatched_files: true
